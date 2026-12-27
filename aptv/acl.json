@@ -1,0 +1,67 @@
+{
+  "cdiptv": {
+    "description": "Manage Chengdu IPTV live list and local relay",
+    "write": {
+      "ubus": {
+        "file": [
+          "exec",
+          "write"
+        ]
+      },
+      "file": {
+        "/usr/sbin/cdiptv": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv status": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv check": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv update": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv restore": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv enable": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv disable": [
+          "exec"
+        ],
+        "/tmp/cdiptv-settings": [
+          "write"
+        ],
+        "/usr/sbin/cdiptv save": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv older": [
+          "exec"
+        ],
+        "/usr/sbin/cdiptv live": [
+          "exec"
+        ]
+      }
+    },
+    "read": {
+      "ubus": {
+        "file": [
+          "exec",
+          "read"
+        ]
+      },
+      "file": {
+        "/usr/sbin/cdiptv status": [
+          "exec"
+        ],
+        "/etc/cdiptv/preferences": [
+          "read"
+        ],
+        "/usr/sbin/cdiptv info": [
+          "exec"
+        ]
+      }
+    }
+  }
+}

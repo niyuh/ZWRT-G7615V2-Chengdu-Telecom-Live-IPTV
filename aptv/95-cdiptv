@@ -1,0 +1,19 @@
+#!/bin/sh
+# Adopt only the previous live installation with the same interfaces and flags.
+(
+    base=/etc/cdiptv
+    get_msd() { uci -q get "zte_msd.main.$1"; }
+    [ -s "$base/before-msd" ] && [ -z "$(get_msd cd_live)" ] &&
+    [ "$(get_msd enabled)" = 1 ] && [ "$(get_msd port)" = 4022 ] &&
+    [ "$(get_msd enable_fcc)" = 0 ] && [ "$(get_msd enable_rtsp)" = 0 ] &&
+    [ "$(get_msd mcast_iface)" = br-pon-43 ] && [ "$(get_msd igmp_iface)" = br-pon-43 ] &&
+    [ "$(get_msd bind_scope)" = lan ] && [ ! -e "$base/before_msd" ] || exit 0
+    cp "$base/before-msd" "$base/before_msd" && uci set zte_msd.main.cd_live=1 && uci commit zte_msd
+)
+mkdir -p /etc/crontabs
+touch /etc/crontabs/root
+if ! grep -Fq '/usr/sbin/cdiptv weekly' /etc/crontabs/root; then
+    printf '\n0 4 * * 3 /usr/sbin/cdiptv weekly >/dev/null 2>&1\n' >> /etc/crontabs/root
+fi
+/etc/init.d/cron enable
+exit 0

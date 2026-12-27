@@ -1,0 +1,15 @@
+{
+  "admin/network/cdiptv": {
+    "title": "成都电信 IPTV",
+    "order": 88,
+    "action": {
+      "type": "view",
+      "path": "cdiptv"
+    },
+    "depends": {
+      "acl": [
+        "cdiptv"
+      ]
+    }
+  }
+}

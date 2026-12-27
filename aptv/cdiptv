@@ -1,0 +1,189 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+base=/etc/cdiptv
+dst=/www/iptv/aptv.m3u
+prev=$base/previous.m3u
+svc=/etc/init.d/zte-iptv-msd
+url=https://raw.githubusercontent.com/songshupine/iptv-cd-telecom/master/home/udpxy_iptv.m3u8
+fail() { echo "$1"; exit 1; }
+count() { awk '/^#EXTINF:/{n++}END{print n+0}' "$1"; }
+master=$base/all.m3u
+prefs=$base/preferences
+tools=/usr/share/cdiptv
+read -r unused1 unused2 weekly < "$prefs"
+lan="$(uci -q get network.lan.ipaddr || true)"
+lan=${lan%%/*}
+echo "$lan" | awk -F'[.]' 'NF!=4{exit 1}{for(i=1;i<=4;i++)if($i!~/^[0-9]+$/ || length($i)>3 || $i+0>255)exit 1;if($1+0<1 || $1+0>=224 || $1+0==127)exit 1}' || fail '需要 LAN 静态 IPv4 地址'
+active=$(uci -q get zte_msd.main.enabled || echo 0)
+owned=$(uci -q get zte_msd.main.cd_live || echo 0)
+if [ "$active" = 1 ] && [ "$owned" != 1 ]; then
+    case "$1" in
+        info) ;;
+        status) active=0 ;;
+        weekly) exit 0 ;;
+        *) fail '原生 MSD 正在使用，请先在 IPTV 专网页面确认设置' ;;
+    esac
+fi
+case "$1" in
+ weekly) [ "$weekly" = 1 ] && [ "$(uci -q get zte_msd.main.enabled || true)" = 1 ] || exit 0; set -- update ;;
+ status)
+    count "$dst"
+    echo "$active"
+    cat "$base/updated" 2>/dev/null || echo '未标注日期'
+    if [ -s "$prev" ]; then echo 1; else echo 0; fi
+    if [ -s "$base/older.m3u" ]; then echo 1; else echo 0; fi
+    awk '/^VmRSS:/{print $2;exit}' /proc/$(pidof zte-iptv-msd 2>/dev/null | cut -d' ' -f1)/status 2>/dev/null || echo 0
+    if pidof zte-iptv-msd >/dev/null && [ -s /var/run/zte-iptv-msd/status.json ]; then
+        cat /var/run/zte-iptv-msd/status.json
+    else echo '{}'; fi
+    exit 0 ;;
+ info)
+    echo "$lan"; echo "$(cat "$base/bridge" 2>/dev/null || echo auto)"
+    for dev in /sys/class/net/br-iptv /sys/class/net/br-pon-*; do
+        [ -d "$dev/bridge" ] || continue
+        dev=${dev##*/}
+        echo "$dev" | grep -Eq '^br-(iptv|pon-[0-9]+)$' && echo "$dev"
+    done
+    exit 0 ;;
+ check|update|restore|older|enable|disable|save|live) ;;
+ *) exit 2 ;;
+esac
+tmp=/tmp/cdiptv.lock
+mkdir "$tmp" 2>/dev/null || fail '正在处理，请稍后重试'
+trap 'rm -f "$tmp/settings" "$master.new" "$tmp/raw" "$tmp/new" "$tmp/prefs" "$tmp/url" "$tmp/sample" "$dst.new" "$prev.new"; rmdir "$tmp" 2>/dev/null || true' EXIT
+trap 'exit 1' INT TERM
+publish() {
+    awk -v lan="$lan" -f "$tools/render.awk" "$1" "$2" > "$dst.new" || fail '请至少保留一个频道'
+    chmod 644 "$dst.new"
+    mv -f "$dst.new" "$dst"
+}
+select_bridge() {
+    iptv_dev="${1:-auto}"
+    if [ "$iptv_dev" = auto ]; then
+        iptv_dev=
+        for d in /sys/class/net/br-iptv /sys/class/net/br-pon-*; do
+            [ -d "$d/bridge" ] || continue
+            candidate=${d##*/}
+            if [ "$candidate" != br-iptv ]; then
+                [ -d "$d/brif/pon.43" ] && [ -d "$d/brif/pon.3990" ] || continue
+            fi
+            [ -z "$iptv_dev" ] || fail '检测到多个网桥，请手动选择'
+            iptv_dev=$candidate
+        done
+    fi
+    echo "$iptv_dev" | grep -Eq '^br-(iptv|pon-[0-9]+)$' || fail '请先配置并选择 IPTV 专用网桥'
+    [ -d "/sys/class/net/$iptv_dev/bridge" ] || fail '指定的网桥不存在'
+    for net in lan wan wan6; do
+        [ "$(uci -q get network.$net.device || true)" != "$iptv_dev" ] || fail '不能选择上网或家庭网桥'
+    done
+}
+preflight() {
+    [ "$(uci -q get network.lan.device || echo br-lan)" = br-lan ] && [ -d /sys/class/net/br-lan ] || fail '需要 br-lan'
+    ip -4 addr show dev br-lan | grep -Fq "inet $lan/" || fail 'LAN 地址未就绪'
+    [ -z "$(uci -q get zte_msd.main.token || true)" ] || fail '已有 MSD 令牌，未覆盖原设置'
+    [ -z "$(uci changes zte_msd)" ] || fail '请先保存原 IPTV 设置'
+    if uci -q show zte_msd | grep -q '=extra$'; then fail '请保留原生 MSD 多网络设置，未启动成都转发'; fi
+}
+start() {
+    preflight
+    select_bridge "$(cat "$base/bridge" 2>/dev/null || echo auto)"
+    publish "$prefs" "$master"
+    if [ "$owned" != 1 ]; then
+        (umask 077; cp /etc/config/zte_msd "$base/before_msd.new")
+        mv "$base/before_msd.new" "$base/before_msd"
+    fi
+    uci -q batch <<UCI
+set zte_msd.main.bind_scope='lan'
+set zte_msd.main.port='4022'
+set zte_msd.main.mcast_iface='$iptv_dev'
+set zte_msd.main.igmp_iface='$iptv_dev'
+set zte_msd.main.ucast_iface='$iptv_dev'
+set zte_msd.main.profile='4k_stable'
+set zte_msd.main.max_clients='4'
+set zte_msd.main.enable_rtsp='0'
+set zte_msd.main.enable_fcc='0'
+set zte_msd.main.default_fcc=''
+set zte_msd.main.cd_live='1'
+set zte_msd.main.enabled='1'
+commit zte_msd
+UCI
+    "$svc" enable
+    "$svc" restart
+}
+case "$1" in
+ live)
+    target=$(awk '/^http:/{print;exit}' "$dst")
+    case "$target" in "http://$lan:4022/udp/239."*|"http://$lan:4022/rtp/239."*) ;; *) fail '请先更新频道并开启转发';; esac
+    curl -q -fs --noproxy '*' --max-time 6 "$target" | head -c 65536 > "$tmp/sample"
+    [ "$(wc -c < "$tmp/sample")" -ge 4096 ] || fail '未收到足够数据，请核对接口、业务权限及服务状态'
+    echo '收到直播数据，请在 APTV 核对画面'; exit 0 ;;
+ save)
+    [ -s /tmp/cdiptv-settings ] || fail '未收到设置'
+    [ ! -L /tmp/cdiptv-settings ] || fail '无效设置文件'
+    mv /tmp/cdiptv-settings "$tmp/settings"
+    choice=$(head -1 "$tmp/settings")
+    echo "$choice" | grep -Eq '^(auto|br-iptv|br-pon-[0-9]+)$' || fail '网桥选项无效'
+    awk 'NR==1{next}NR==2{if($0 !~ /^0 0 [01]$/)exit 1}
+         NR>2 && ($0 !~ /^[-+].+/ || length($0)>201 || NR>502) {exit 1}
+         {print}END{if(NR<2)exit 1}' "$tmp/settings" > "$tmp/prefs" || fail '请检查频道设置'
+    enabled=$(uci -q get zte_msd.main.enabled || echo 0)
+    if [ "$enabled" = 1 ]; then preflight; select_bridge "$choice"; fi
+    if [ "$(count "$master")" -gt 0 ]; then publish "$tmp/prefs" "$master"; fi
+    echo "$choice" > "$base/bridge.new"; mv "$base/bridge.new" "$base/bridge"
+    cp "$tmp/prefs" "$prefs.new"; mv -f "$prefs.new" "$prefs"
+    if [ "$enabled" = 1 ] && [ "$(uci -q get zte_msd.main.mcast_iface || true)" != "$iptv_dev" ]; then start; fi
+    echo '设置已保存，请刷新 APTV 订阅'; exit 0 ;;
+ enable) [ "$(count "$master")" -gt 0 ] || fail '请先点击立即更新获取频道'; start; echo '已请求启动，请实测播放'; exit 0 ;;
+ disable)
+    [ "$owned" = 1 ] || fail '当前未由成都直播管理'
+    [ -z "$(uci changes zte_msd)" ] || fail '请先保存原 IPTV 设置'
+    uci set zte_msd.main.enabled=0
+    uci commit zte_msd
+    "$svc" stop
+    if [ -s "$base/before_msd" ] && [ "$(uci -q -c "$base" get before_msd.main.enabled || true)" = 0 ]; then
+        cp "$base/before_msd" /etc/config/zte_msd.new
+        chmod 600 /etc/config/zte_msd.new
+        mv /etc/config/zte_msd.new /etc/config/zte_msd
+        rm -f "$base/before_msd"
+    fi
+    echo '已关闭 MSD 转发'; exit 0 ;;
+ restore|older)
+    pick=$prev
+    [ "$1" != older ] || pick=$base/older.m3u
+    [ -s "$pick" ] || fail '尚无该历史版本'
+    cp "$pick" "$tmp/new" ;;
+ check|update)
+    curl -q -fsS --proto '=https' --connect-timeout 4 --max-time 10 --retry 1 --retry-delay 1 --retry-max-time 14 --max-filesize 524288 -o "$tmp/raw" "$url" || {
+        code=$?
+        case "$code" in
+            6) fail '无法解析频道源域名，保留本地频道' ;;
+            28) fail '下载超时，保留本地频道，请稍后重试' ;;
+            *) fail "下载失败（curl $code），保留本地频道" ;;
+        esac
+    }
+    awk -f /usr/share/cdiptv/channels.awk "$tmp/raw" > "$tmp/new" || fail '频道格式或数量异常，保留旧列表'
+    n=$(count "$tmp/new")
+    [ "$((n*100))" -ge "$(( $(count "$master") * 80 ))" ] || fail '频道减少超过 20%，已取消更新'
+    newhash=$(sha256sum < "$tmp/new")
+    oldhash=$(sha256sum < "$master")
+    if [ "$newhash" = "$oldhash" ]; then
+        if [ "$1" = update ] && ! grep -Fq "http://$lan:4022/" "$dst"; then publish "$prefs" "$master"; fi
+        echo "频道列表已是最新（内容未变，保留原日期）"; exit 0; fi
+    if [ "$1" = check ]; then
+        awk -F 'tvg-name="' '/^#EXTINF/{split($2,a,"\""); key=a[1];next}
+        /^http:/{if(NR==FNR) old[key]=$0;else {if(!(key in old)) plus++;else if(old[key]!=$0) mod++; delete old[key]}}
+        END{for(x in old) minus++;printf "按名称统计：新增 %d，移除 %d，地址变化 %d\n",plus,minus,mod}' "$master" "$tmp/new"
+        exit 0
+    fi ;;
+esac
+if [ "$(count "$master")" -gt 0 ]; then
+if [ -s "$prev" ]; then cp "$prev" "$base/older.new"; mv -f "$base/older.new" "$base/older.m3u"; fi
+cp "$master" "$prev.new"
+fi
+cp "$tmp/new" "$master.new"
+publish "$prefs" "$master.new"
+if [ -s "$prev.new" ]; then mv -f "$prev.new" "$prev"; fi
+mv -f "$master.new" "$master"
+date '+%Y-%m-%d %H:%M' > "$base/updated"
+echo '已切换频道列表，请刷新 APTV 订阅'

@@ -1,0 +1,6 @@
+/source-zwrt/
+/expected-feeds
+/result/
+__pycache__/
+*.log
+.DS_Store

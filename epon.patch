@@ -1,0 +1,59 @@
+--- a/package/zte/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js
++++ b/package/zte/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js
+@@ -509,7 +509,55 @@
+ 		});
+ 	},
+ 
+-	buildHeroCard: function(st) {
++	buildHeroCard:function(st){
++ var card=this.g7615BaseHero(st), d=st.driver||{}, p=st.pond||{}, e=d.epon||{};
++ if(!(d.epon||p.protocol==="oam"||/epon/i.test(d.mode||""))||!card||!card.querySelectorAll)return card;
++ var t=card.querySelectorAll(".zpon-hero-stats .zpon-stat-tile");
++ if(t.length!==6)return card;
++ var na="—";
++ function bool(x){return x===true||x===1||x==="1"?true:x===false||x===0||x==="0"?false:null;}
++ function num(x){return (typeof x==="number"||typeof x==="string")&&/^[0-9]+$/.test(String(x))&&Number(x)<=4294967295?Number(x):null;}
++ function show(x){var n=num(x);return n===null?na:String(n);}
++ function flag(x){return x===null?na:x?"开":"关";}
++ function node(tag,s,style){var a=document.createElement(tag);a.textContent=s;a.style.cssText=style;return a;}
++ var invalid=!!this.loadError||bool(d.present)===false||bool(d.initialized)===false;
++ var reg=bool(e.registered), down=bool(d.rx_los)===true||reg===false||d.onu_state==="EPON_LINK_DOWN";
++ var id=num(e.assigned_llid), valid=reg===true&&id!==null&&id<65535&&!down;
++ var disc=bool(p.oam_discovery_complete), version=String(p.oam_ctc_version||"").toLowerCase();
++ var vers={"0x30":"3.0","0x21":"2.1","0x20":"2.0"};
++ var ctc=disc===true&&bool(p.oam_ctc_supported)===true&&/^0x[0-9a-f]{2}$/.test(version)&&version!=="0x00";
++ var rx=bool(e.fec_rx_en),tx=bool(e.fec_tx_en);
++ var fec=rx===null||tx===null?na:rx&&tx?"双向开启":rx?"仅接收开启":tx?"仅发送开启":"双向关闭";
++ var auth=num(p.authentication_status);
++ if(auth===null)auth=num(d.loid_auth_status);
++ var authText=["初始状态","认证成功","未找到 LOID","密码不匹配","LOID 重复"];
++ var state={ready:"就绪",idle:"空闲",starting:"启动中",waiting_link:"等待链路",provisioning:"配置中",auth_failed:"认证失败",disabled:"已停用",oam_auth:"认证中",oam_discovery:"发现中"};
++ var ctrl=p.backend_state||"";
++ var rows=[
++ ["OAM 扩展协议",down?na:ctc?"CTC "+(vers[version]||version):na,down?"链路未就绪":disc===null?"发现状态未上报":disc?"OAM 发现完成":"OAM 发现未完成"],
++ ["逻辑链路标识",valid?"LLID "+id:na,valid?"0x"+("0000"+id.toString(16).toUpperCase()).slice(-4):"无有效 LLID"],
++ ["前向纠错 FEC",fec,"接收 "+flag(rx)+" · 发送 "+flag(tx)],
++ ["接收错误计数","不可纠正块 "+show(e.fec_uncorr_blks),"CRC32 错误 "+show(e.rx_crc32_errs)],
++ ["LOID 认证",down&&auth===1?"链路未就绪":authText[auth]||"未上报",d.loid||na],
++ ["控制面状态",down?"链路未就绪":p.protocol==="oam"&&ctrl?"OAM · "+(state[ctrl]||ctrl):na,reg===null?"注册状态未上报":reg?"MPCP 已注册":"MPCP 未注册"]
++ ];
++ var muted="font-size:12px;line-height:1.5;color:var(--zpon-text-muted);overflow-wrap:anywhere;";
++ for(var j=0;j<6;j++){
++  var label=t[j].querySelector(".zpon-stat-label"),val=t[j].querySelector(".zpon-stat-val");
++  if(!label||!val)continue;
++  label.textContent=rows[j][0];val.textContent=invalid?na:rows[j][1];
++  val.style.cssText="line-height:1.5;overflow-wrap:anywhere;font-family:inherit";
++  t[j].appendChild(node("div",invalid?"数据不可用":rows[j][2],muted+"margin-top:3px"));
++ }
++ var strip=node("div","","display:flex;flex-wrap:wrap;gap:5px 24px;margin-top:10px;"+muted);
++ [["FEC 已纠正码字",e.fec_corr_cwds],["MPCP 注销事件",e.mpcp_dereg_cnt],["MPCP NACK 事件",e.mpcp_nack_cnt]].forEach(function(a){
++  var item=node("span",a[0]+"  ","");item.appendChild(node("strong",invalid?na:show(a[1]),"color:var(--zpon-text)"));strip.appendChild(item);
++ });
++ strip.title="驱动原始计数，统计起点未上报。NACK 为否定应答事件，不等于断网次数。";
++ card.appendChild(strip);
++ return card;
++},
++g7615BaseHero: function(st) {
+ 		var self = this;
+ 		var drv = st.driver || {};
+ 		var fac = st.factory || {};
