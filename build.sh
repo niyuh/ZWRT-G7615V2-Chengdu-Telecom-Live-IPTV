@@ -4,7 +4,7 @@ umask 022
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 && test "$(id -u)" != 0 || { echo 'Use an unprivileged Ubuntu 24.04 x86_64 user'; exit 1; }
 case "$PWD" in *" "*) exit 2;; esac
 export LC_ALL=C
-ref=c5764c3e848919c5e3c1ffaf8b5f1630f5f5dc76
+ref=770b9f0ccf82e83901a3110f8c9611e4d631b44c
 project=$PWD
 # Cache restore runs before git init. Reject stale checkouts, outputs and symlinks.
 if [[ -e source-zwrt || -L source-zwrt ]]; then
@@ -80,6 +80,7 @@ CONFIG_PACKAGE_luci-app-zte-iptv=y
 CONFIG_PACKAGE_zte-iptv-msd=y
 # CONFIG_PACKAGE_zte-iptv-epg-shanghai is not set
 CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_flock=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_zte-iptv-omcproxy=y
 CONFIG_PACKAGE_luci-app-zte-pon=y
@@ -129,7 +130,7 @@ ram=(*-zte_g7615v2-initramfs.itb)
 mf=(*-zte_g7615v2.manifest)
 [[ ${#bin[@]} == 1 && ${#ram[@]} == 1 && ${#mf[@]} == 1 ]]
 test -s "$bin" && test -s "$ram" || exit 1
-for p in kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
+for p in flock kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
   grep -q "^$p " "$mf" || { echo "Missing $p"; exit 1; }
 done
 if grep -E '^(zte-iptv-epg-shanghai|haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
@@ -145,12 +146,15 @@ grep -Fq "option enabled '0'" ../msd.config
 unsquashfs -cat ../cd-root.squashfs www/luci-static/resources/view/zte-pon/status.js > ../pon.check
 grep -Fq 'g7615BaseHero' ../pon.check
 mkdir "$out"
+unsquashfs -ll ../cd-root.squashfs etc/rc.d > "$out/startup-links.txt"
+grep -q '/etc/rc.d/S' "$out/startup-links.txt"
 cp "$bin" "$ram" "$mf" "$out/"
 cp "$project/source-zwrt/.config" "$out/build.config"
 cp "$project/source-zwrt/feeds.conf.default" "$out/feeds.txt"
 cd "$out"
 echo "$ref" > upstream.txt
-sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt > SHA256SUMS
+printf '%s\n' "1.0.0-rc3" "${GITHUB_SHA:-local}" > build-version.txt
+sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt build-version.txt startup-links.txt > SHA256SUMS
 sha256sum -c SHA256SUMS
 grep -E '^kmod-mt7915e .*be5ce791-r9$' *.manifest
 bin=zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin

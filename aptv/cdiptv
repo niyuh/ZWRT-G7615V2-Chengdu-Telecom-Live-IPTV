@@ -11,6 +11,12 @@ count() { awk '/^#EXTINF:/{n++}END{print n+0}' "$1"; }
 master=$base/all.m3u
 prefs=$base/preferences
 tools=/usr/share/cdiptv
+# Lock before reading mutable state. The kernel releases the lock on exit.
+case "$1" in
+    info|status) ;;
+    *) exec 9>>"$base/.lock"
+       flock -n 9 || fail '正在处理，请稍后重试' ;;
+esac
 read -r unused1 unused2 weekly < "$prefs"
 lan="$(uci -q get network.lan.ipaddr || true)"
 lan=${lan%%/*}
@@ -49,13 +55,15 @@ case "$1" in
  check|update|restore|older|enable|disable|save|live) ;;
  *) exit 2 ;;
 esac
-tmp=/tmp/cdiptv.lock
-mkdir "$tmp" 2>/dev/null || fail '正在处理，请稍后重试'
-trap 'rm -f "$tmp/settings" "$master.new" "$tmp/raw" "$tmp/new" "$tmp/prefs" "$tmp/url" "$tmp/sample" "$dst.new" "$prev.new"; rmdir "$tmp" 2>/dev/null || true' EXIT
+tmp=$(mktemp -d /tmp/cdiptv.XXXXXX)
+trap 'rm -f "$tmp/settings" "$master.new" "$tmp/raw" "$tmp/new" "$tmp/prefs" "$tmp/sample" "$dst.new" "$prev.new" "$base/older.new" "$tmp/msd" "$base/bridge.new" "$prefs.new"; rmdir "$tmp" 2>/dev/null || true' EXIT
 trap 'exit 1' INT TERM
-publish() {
+render() {
     awk -v lan="$lan" -f "$tools/render.awk" "$1" "$2" > "$dst.new" || fail '请至少保留一个频道'
     chmod 644 "$dst.new"
+}
+publish() {
+    render "$1" "$2"
     mv -f "$dst.new" "$dst"
 }
 select_bridge() {
@@ -85,15 +93,24 @@ preflight() {
     [ -z "$(uci changes zte_msd)" ] || fail '请先保存原 IPTV 设置'
     if uci -q show zte_msd | grep -q '=extra$'; then fail '请保留原生 MSD 多网络设置，未启动成都转发'; fi
 }
+ready() {
+    for delay in 0 1 1 1; do
+        sleep "$delay"
+        if curl -q -fs --noproxy '*' --max-time 1 "http://$lan:4022/status.json" | grep -q '"active_clients"'; then
+            return 0
+        fi
+    done
+    return 1
+}
 start() {
-    preflight
-    select_bridge "$(cat "$base/bridge" 2>/dev/null || echo auto)"
-    publish "$prefs" "$master"
+    cp /etc/config/zte_msd "$tmp/msd"
+    was_enabled=0
+    if "$svc" enabled; then was_enabled=1; fi
     if [ "$owned" != 1 ]; then
         (umask 077; cp /etc/config/zte_msd "$base/before_msd.new")
         mv "$base/before_msd.new" "$base/before_msd"
     fi
-    uci -q batch <<UCI
+    if uci -q batch <<UCI
 set zte_msd.main.bind_scope='lan'
 set zte_msd.main.port='4022'
 set zte_msd.main.mcast_iface='$iptv_dev'
@@ -108,8 +125,16 @@ set zte_msd.main.cd_live='1'
 set zte_msd.main.enabled='1'
 commit zte_msd
 UCI
-    "$svc" enable
-    "$svc" restart
+    then
+        if "$svc" enable && "$svc" restart && ready; then return 0; fi
+    fi
+    "$svc" stop || true
+    uci -q revert zte_msd || true
+    (umask 077; cp "$tmp/msd" /etc/config/zte_msd.new)
+    mv -f /etc/config/zte_msd.new /etc/config/zte_msd
+    if [ "$was_enabled" = 0 ]; then "$svc" disable || fail '已恢复配置，请检查开机启动状态'; fi
+    if [ "$active" = 1 ]; then "$svc" restart || fail '已恢复配置，原服务重启失败'; fi
+    fail '直播服务启动失败，已恢复原配置'
 }
 case "$1" in
  live)
@@ -129,12 +154,22 @@ case "$1" in
          {print}END{if(NR<2)exit 1}' "$tmp/settings" > "$tmp/prefs" || fail '请检查频道设置'
     enabled=$(uci -q get zte_msd.main.enabled || echo 0)
     if [ "$enabled" = 1 ]; then preflight; select_bridge "$choice"; fi
-    if [ "$(count "$master")" -gt 0 ]; then publish "$tmp/prefs" "$master"; fi
-    echo "$choice" > "$base/bridge.new"; mv "$base/bridge.new" "$base/bridge"
-    cp "$tmp/prefs" "$prefs.new"; mv -f "$prefs.new" "$prefs"
+    n=$(count "$master")
+    if [ "$n" -gt 0 ]; then render "$tmp/prefs" "$master"; fi
+    echo "$choice" > "$base/bridge.new"
+    cp "$tmp/prefs" "$prefs.new"
     if [ "$enabled" = 1 ] && [ "$(uci -q get zte_msd.main.mcast_iface || true)" != "$iptv_dev" ]; then start; fi
+    mv -f "$base/bridge.new" "$base/bridge"
+    mv -f "$prefs.new" "$prefs"
+    if [ "$n" -gt 0 ]; then mv -f "$dst.new" "$dst"; fi
     echo '设置已保存，请刷新 APTV 订阅'; exit 0 ;;
- enable) [ "$(count "$master")" -gt 0 ] || fail '请先点击立即更新获取频道'; start; echo '已请求启动，请实测播放'; exit 0 ;;
+ enable) [ "$(count "$master")" -gt 0 ] || fail '请先点击立即更新获取频道'
+    preflight
+    select_bridge "$(cat "$base/bridge" 2>/dev/null || echo auto)"
+    render "$prefs" "$master"
+    start
+    mv -f "$dst.new" "$dst"
+    echo '服务已就绪，请实测播放'; exit 0 ;;
  disable)
     [ "$owned" = 1 ] || fail '当前未由成都直播管理'
     [ -z "$(uci changes zte_msd)" ] || fail '请先保存原 IPTV 设置'
@@ -177,13 +212,18 @@ case "$1" in
         exit 0
     fi ;;
 esac
-if [ "$(count "$master")" -gt 0 ]; then
-if [ -s "$prev" ]; then cp "$prev" "$base/older.new"; mv -f "$base/older.new" "$base/older.m3u"; fi
-cp "$master" "$prev.new"
-fi
+# Finish validation and stage all new files before rotating history.
+render "$prefs" "$tmp/new"
 cp "$tmp/new" "$master.new"
-publish "$prefs" "$master.new"
-if [ -s "$prev.new" ]; then mv -f "$prev.new" "$prev"; fi
+if [ "$(count "$master")" -gt 0 ]; then
+    cp "$master" "$prev.new"
+    if [ -s "$prev" ]; then
+        cp "$prev" "$base/older.new"
+        mv -f "$base/older.new" "$base/older.m3u"
+    fi
+    mv -f "$prev.new" "$prev"
+fi
 mv -f "$master.new" "$master"
+mv -f "$dst.new" "$dst"
 date '+%Y-%m-%d %H:%M' > "$base/updated"
 echo '已切换频道列表，请刷新 APTV 订阅'
