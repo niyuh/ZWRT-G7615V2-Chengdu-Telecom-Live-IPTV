@@ -4,7 +4,8 @@ umask 022
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 && test "$(id -u)" != 0 || { echo 'Use an unprivileged Ubuntu 24.04 x86_64 user'; exit 1; }
 case "$PWD" in *" "*) exit 2;; esac
 export LC_ALL=C
-ref=b3bbdd69ff3f9d1de95e8ab4d20d217a054fbe67
+ref=c5764c3e848919c5e3c1ffaf8b5f1630f5f5dc76
+project=$PWD
 # Cache restore runs before git init. Reject stale checkouts, outputs and symlinks.
 if [[ -e source-zwrt || -L source-zwrt ]]; then
   [[ ${ZWRT_CACHE:-0} == 1 && -d source-zwrt && ! -L source-zwrt ]] || exit 1
@@ -49,18 +50,25 @@ git apply ../epon.patch
 node -e "new Function(require('fs').readFileSync('package/zte/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js','utf8'))"
 python3 ../aptv/guard.py
 busybox ash -n package/zte/zte-iptv-msd/files/zte-iptv-msd.init
-install -Dm644 ../15_g7615.js files/www/luci-static/resources/view/status/include/15_g7615.js
-install -Dm755 ../aptv/95-cdiptv files/etc/uci-defaults/95-cdiptv
-install -Dm644 ../aptv/render.awk files/usr/share/cdiptv/render.awk
-install -Dm644 ../aptv/start.m3u files/etc/cdiptv/all.m3u
-install -Dm644 ../aptv/default.prefs files/etc/cdiptv/preferences
-install -Dm755 ../aptv/cdiptv files/usr/sbin/cdiptv
-install -Dm644 ../aptv/channels.awk files/usr/share/cdiptv/channels.awk
-install -Dm644 ../aptv/cd.js files/www/luci-static/resources/view/cdiptv.js
-install -Dm644 ../aptv/menu.json files/usr/share/luci/menu.d/cdiptv.json
-install -Dm644 ../aptv/acl.json files/usr/share/rpcd/acl.d/cdiptv.json
-install -Dm644 ../aptv/start.m3u files/www/iptv/aptv.m3u
-mkdir -p files/etc/cdiptv files/lib/upgrade/keep.d
+# Install and verify the same set of files, including LuCI menu and RPC ACL.
+overlay=(
+  '644 15_g7615.js www/luci-static/resources/view/status/include/15_g7615.js'
+  '755 aptv/95-cdiptv etc/uci-defaults/95-cdiptv'
+  '644 aptv/render.awk usr/share/cdiptv/render.awk'
+  '644 aptv/start.m3u etc/cdiptv/all.m3u'
+  '644 aptv/default.prefs etc/cdiptv/preferences'
+  '755 aptv/cdiptv usr/sbin/cdiptv'
+  '644 aptv/channels.awk usr/share/cdiptv/channels.awk'
+  '644 aptv/cd.js www/luci-static/resources/view/cdiptv.js'
+  '644 aptv/menu.json usr/share/luci/menu.d/cdiptv.json'
+  '644 aptv/acl.json usr/share/rpcd/acl.d/cdiptv.json'
+  '644 aptv/start.m3u www/iptv/aptv.m3u'
+)
+for entry in "${overlay[@]}"; do
+  read -r mode src dst <<< "$entry"
+  install -Dm"$mode" "$project/$src" "files/$dst"
+done
+mkdir -p files/lib/upgrade/keep.d
 printf '%s\n' /etc/cdiptv/ /www/iptv/aptv.m3u > files/lib/upgrade/keep.d/cdiptv
 cat > .config <<'CONFIG'
 CONFIG_TARGET_zte=y
@@ -70,6 +78,7 @@ CONFIG_TARGET_ROOTFS_INITRAMFS=y
 CONFIG_TARGET_ROOTFS_SQUASHFS=y
 CONFIG_PACKAGE_luci-app-zte-iptv=y
 CONFIG_PACKAGE_zte-iptv-msd=y
+# CONFIG_PACKAGE_zte-iptv-epg-shanghai is not set
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_zte-iptv-omcproxy=y
@@ -120,35 +129,29 @@ ram=(*-zte_g7615v2-initramfs.itb)
 mf=(*-zte_g7615v2.manifest)
 [[ ${#bin[@]} == 1 && ${#ram[@]} == 1 && ${#mf[@]} == 1 ]]
 test -s "$bin" && test -s "$ram" || exit 1
-for p in zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
+for p in kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
   grep -q "^$p " "$mf" || { echo "Missing $p"; exit 1; }
 done
-if grep -E '^(haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
+if grep -E '^(zte-iptv-epg-shanghai|haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
 tar -xOf "$bin" sysupgrade-zte_g7615v2/root > ../cd-root.squashfs
-unsquashfs -cat ../cd-root.squashfs www/iptv/aptv.m3u | cmp - ../../../../../aptv/start.m3u
-unsquashfs -cat ../cd-root.squashfs usr/share/cdiptv/channels.awk | cmp - ../../../../../aptv/channels.awk
-unsquashfs -cat ../cd-root.squashfs etc/cdiptv/preferences | cmp - ../../../../../aptv/default.prefs
-unsquashfs -cat ../cd-root.squashfs etc/cdiptv/all.m3u | cmp - ../../../../../aptv/start.m3u
-unsquashfs -cat ../cd-root.squashfs usr/sbin/cdiptv | cmp - ../../../../../aptv/cdiptv
-unsquashfs -cat ../cd-root.squashfs www/luci-static/resources/view/status/include/15_g7615.js | cmp - ../../../../../15_g7615.js
+for entry in "${overlay[@]}"; do
+  read -r mode src dst <<< "$entry"
+  unsquashfs -cat ../cd-root.squashfs "$dst" | cmp - "$project/$src"
+done
 unsquashfs -cat ../cd-root.squashfs etc/init.d/zte-iptv-msd > ../msd.check
 grep -Fq '!cdiptv LAN only' ../msd.check
 unsquashfs -cat ../cd-root.squashfs etc/config/zte_msd > ../msd.config
 grep -Fq "option enabled '0'" ../msd.config
-unsquashfs -cat ../cd-root.squashfs etc/uci-defaults/95-cdiptv | cmp - ../../../../../aptv/95-cdiptv
-unsquashfs -cat ../cd-root.squashfs www/luci-static/resources/view/cdiptv.js | cmp - ../../../../../aptv/cd.js
-unsquashfs -cat ../cd-root.squashfs usr/share/cdiptv/render.awk | cmp - ../../../../../aptv/render.awk
 unsquashfs -cat ../cd-root.squashfs www/luci-static/resources/view/zte-pon/status.js > ../pon.check
 grep -Fq 'g7615BaseHero' ../pon.check
 mkdir "$out"
 cp "$bin" "$ram" "$mf" "$out/"
-cp ../../../../.config "$out/build.config"
-cp ../../../../feeds.conf.default "$out/feeds.txt"
+cp "$project/source-zwrt/.config" "$out/build.config"
+cp "$project/source-zwrt/feeds.conf.default" "$out/feeds.txt"
 cd "$out"
 echo "$ref" > upstream.txt
 sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt > SHA256SUMS
 sha256sum -c SHA256SUMS
-test "$(cat upstream.txt)" = b3bbdd69ff3f9d1de95e8ab4d20d217a054fbe67
 grep -E '^kmod-mt7915e .*be5ce791-r9$' *.manifest
 bin=zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin
 sha256sum "$bin" | tee BIN.sha256

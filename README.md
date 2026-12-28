@@ -1,6 +1,6 @@
 # ZWRT-G7615V2-Chengdu-Telecom-Live-IPTV
 
-中兴 ZXHN G7615V2 的非官方 ZWRT 构建方案，面向已开通成都电信 IPTV 的家庭用户。1.0.0-rc1 为候选版，尚未通过实机验收。与中兴、中国电信及 APTV 无隶属关系。
+中兴 ZXHN G7615V2 的非官方 ZWRT 构建方案，面向已开通成都电信 IPTV 的家庭用户。1.0.0-rc2 为候选版，尚未通过实机验收。与中兴、中国电信及 APTV 无隶属关系。
 
 ## 功能范围
 
@@ -8,6 +8,8 @@
 - 首页显示 CPU 温度、收发光功率。EPON 模式显示 LLID、OAM、FEC 等驱动数据。计数起点未知，不能用单次读数推断故障。灯位沿用上游。
 - 成都电信页面仅提供组播直播，支持检测、手动更新、定时更新、两版历史恢复和频道排序。无 FCC、回看或时移入口。原生 MSD 与成都直播共用转发进程，请勿同时管理。
 - 不预装个人配置或频道内容，不创建专网 DHCP 客户端，不改动原有桥成员。直播转发全新安装默认关闭。先前启用的兼容直播配置可能随保留设置升级继续运行。
+
+RC2 同步上游组播、PON、指示灯和实体按键修复，不预装上海电信 EPG 扩展。编译时核对 PWM 指示灯驱动及全部定制文件，实机效果待验证。
 
 ## 开始使用
 
@@ -20,7 +22,7 @@
 
 ## 构建和验收
 
-基于 [fxfall/ZWRT b3bbdd69](https://github.com/fxfall/ZWRT/commit/b3bbdd69ff3f9d1de95e8ab4d20d217a054fbe67)，完整提交号和四个 feed 版本见 build.sh。项目保存增量文件和构建脚本，编译时下载上游源码。
+基于 [fxfall/ZWRT c5764c3e](https://github.com/fxfall/ZWRT/commit/c5764c3e848919c5e3c1ffaf8b5f1630f5f5dc76)，完整提交号和四个 feed 版本见 build.sh。项目保存增量文件和构建脚本，编译时下载上游源码。
 
 - 首次将工作流提交至 main 触发 GitHub Actions。此后可在 Actions 手动运行。仅主分支复用源码下载和 ccache，勾选 clean_build 跳过缓存。工作流只读仓库，不自动发布 Release。
 - 本地使用干净的 Ubuntu 24.04 x86_64，安装 Node.js 18 以上和 Git，在路径不含空格的项目根目录以普通用户运行 bash build.sh --deps。依赖安装使用 sudo。请勿在个人机器上执行工作流中的托管构建机清理步骤。
