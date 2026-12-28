@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, build/rc2-c5764c3e]
     paths: ['.github/workflows/build.yml']
 permissions:
   contents: read
