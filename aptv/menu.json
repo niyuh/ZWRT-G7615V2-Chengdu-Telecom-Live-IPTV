@@ -1,7 +1,7 @@
 {
-  "admin/network/cdiptv": {
+  "admin/network/zte-iptv/chengdu": {
     "title": "成都电信 IPTV",
-    "order": 88,
+    "order": 20,
     "action": {
       "type": "view",
       "path": "cdiptv"

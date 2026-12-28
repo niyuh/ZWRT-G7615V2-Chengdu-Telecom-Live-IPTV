@@ -6,7 +6,7 @@
 var css = `
 #cdlive{--line:#dfe6e8;--ink:#21333e;--muted:#596c77;--paper:#fff;--wash:#f6f9fa;--accent:#237d70;color:var(--ink);font-size:14px;line-height:1.55}
 #cdlive *{box-sizing:border-box}
-#cdlive .cd-card{border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:20px;min-width:0}
+#cdlive .cd-card{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:20px;min-width:0}
 #cdlive .cd-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #cdlive .cd-title{font-weight:650;font-size:17px;letter-spacing:.01em;color:var(--ink)}
 #cdlive .cd-end{margin-left:auto}
@@ -115,12 +115,12 @@ return view.extend({
     return fs.write('/tmp/cdiptv-settings',bridge.value+'\n'+val+'\n');
    }).then(function(){return call('save');}).then(function(m){initial=val;selected=bridge.value;return m;});});
   },true);
-  var root=div('',[E('style',{},[css]),E('h2',{},['成都电信 IPTV']),
+  var root=div('',[E('style',{},[css]),
    div('cd-card',[
-    div('cd-row',[title('APTV 直播'),badge,div('cd-row cd-end',[live,toggle])]),
-    div('cd-stats',[stat('频道地址','条'),stat('播放连接','个'),stat('实时流量','Mbps'),stat('转发内存','MiB')]),
+    div('cd-row',[title('成都电信直播'),badge,div('cd-row cd-end',[live,toggle])]),
+    div('cd-stats',[stat('频道数量','条'),stat('播放连接','个'),stat('实时流量','Mbps'),stat('转发内存','MiB')]),
     div('cd-row',[address,copy,download]),
-    small('首次使用请先点击“立即更新”，再开启转发。在家庭局域网内用 APTV 添加订阅。'),top]),
+    small('首次使用请先更新频道，再开启转发并将订阅地址复制到 APTV。与专网设置共用转发服务，请勿两处同时启用。'),top]),
    div('cd-grid',[
     div('cd-card',[title('频道维护'),date,
      div('cd-row cd-gap',[sync,check]),maint,

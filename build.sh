@@ -49,9 +49,12 @@ git apply --check ../epon.patch
 git apply ../epon.patch
 node -e "new Function(require('fs').readFileSync('package/zte/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js','utf8'))"
 python3 ../aptv/guard.py
+python3 ../ui/apply.py
+node ../ui/test.cjs
 busybox ash -n package/zte/zte-iptv-msd/files/zte-iptv-msd.init
 # Install and verify the same set of files, including LuCI menu and RPC ACL.
 overlay=(
+  '644 ui/home.js www/luci-static/resources/view/firewall/home.js'
   '644 15_g7615.js www/luci-static/resources/view/status/include/15_g7615.js'
   '755 aptv/95-cdiptv etc/uci-defaults/95-cdiptv'
   '644 aptv/render.awk usr/share/cdiptv/render.awk'
@@ -145,6 +148,17 @@ unsquashfs -cat ../cd-root.squashfs etc/config/zte_msd > ../msd.config
 grep -Fq "option enabled '0'" ../msd.config
 unsquashfs -cat ../cd-root.squashfs www/luci-static/resources/view/zte-pon/status.js > ../pon.check
 grep -Fq 'g7615BaseHero' ../pon.check
+for app in luci-app-zte-iptv luci-app-firewall; do
+  unsquashfs -cat ../cd-root.squashfs "usr/share/luci/menu.d/$app.json" > "../$app.json"
+done
+python3 - <<'PY'
+import json
+for app, root, target in [('luci-app-zte-iptv','zte-iptv','zte-iptv/main'), ('luci-app-firewall','firewall','firewall/home')]:
+    with open('../' + app + '.json') as f:
+        menu = json.load(f)
+    entry = menu['admin/network/' + root]
+    assert menu[entry['action']['path']]['action']['path'] == target
+PY
 mkdir "$out"
 unsquashfs -ll ../cd-root.squashfs etc/rc.d > "$out/startup-links.txt"
 grep -q '/etc/rc.d/S' "$out/startup-links.txt"
@@ -153,7 +167,7 @@ cp "$project/source-zwrt/.config" "$out/build.config"
 cp "$project/source-zwrt/feeds.conf.default" "$out/feeds.txt"
 cd "$out"
 echo "$ref" > upstream.txt
-printf '%s\n' "1.0.0-rc3" "${GITHUB_SHA:-local}" > build-version.txt
+printf '%s\n' "1.0.0-rc4" "${GITHUB_SHA:-local}" > build-version.txt
 sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt build-version.txt startup-links.txt > SHA256SUMS
 sha256sum -c SHA256SUMS
 grep -E '^kmod-mt7915e .*be5ce791-r9$' *.manifest

@@ -20,7 +20,7 @@ function power(s) {
 }
 
 return baseclass.extend({
-    title: '硬件状态 · 成都电信版 1.0.0-rc3 · 770b9f0c',
+    title: '硬件状态',
     load: function() {
         return Promise.all([
             L.resolveDefault(cache.get('g7615.temp', temperature, 15000), {}),
