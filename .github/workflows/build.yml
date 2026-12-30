@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, build/rc4-ui-770b9f0c]
+    branches: [main, build/rc5-0202a35d]
     paths: ['.github/workflows/build.yml']
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
       - id: bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-G7615V2-Chengdu-Telecom-Live-IPTV-1.0.0-rc4-UNTESTED
+          name: ZWRT-G7615V2-Chengdu-Telecom-Live-IPTV-1.0.0-rc5-UNTESTED
           path: result/
           if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,6 @@
 # ZWRT-G7615V2-Chengdu-Telecom-Live-IPTV
 
-中兴 ZXHN G7615V2 的非官方 ZWRT 构建方案，面向已开通成都电信 IPTV 的家庭用户。1.0.0-rc4 为候选版，尚未通过实机验收。与中兴、中国电信及 APTV 无隶属关系。
+中兴 ZXHN G7615V2 的非官方 ZWRT 构建方案，面向已开通成都电信 IPTV 的家庭用户。1.0.0-rc5 为候选版，尚未通过实机验收。与中兴、中国电信及 APTV 无隶属关系。
 
 ## 功能范围
 
@@ -8,6 +8,8 @@
 - 首页显示 CPU 温度、收发光功率。EPON 模式显示 LLID、OAM、FEC 等驱动数据。计数起点未知，不能用单次读数推断故障。灯位沿用上游。
 - 成都电信页面仅提供组播直播，支持检测、手动更新、定时更新、两版历史恢复和频道排序。无 FCC、回看或时移入口。原生 MSD 与成都直播共用转发进程，请勿同时管理。
 - 不预装个人配置或频道内容，不创建专网 DHCP 客户端，不改动原有桥成员。直播转发全新安装默认关闭。先前启用的兼容直播配置可能随保留设置升级继续运行。
+
+RC5 保留 RC4 的界面和成都直播定制，同步 MT7916 故障恢复、PCIe 初始化、NPU 转发表、IPTV 网桥和 SQM 修复。新增网桥成员模拟测试。升级前请检查已保存的整机禁网规则，关闭 SQM 后这些规则也可能生效。实机验证请覆盖冷启动、Wi-Fi 恢复、LAN2 及 VLAN 43/3990、NAS 端口映射和 NAT 回环。
 
 RC4 仅调整管理界面。首页保留温度、光功率，版本见构建包 build-version.txt。状态 → 防火墙默认显示摘要，可展开完整规则。网络 → 防火墙显示常用功能，端口映射仍使用原生编辑表单。静态映射列表不包含 UPnP 动态映射。旧版独立直播菜单已迁移，请重新收藏新地址。
 
@@ -26,9 +28,9 @@ RC2 同步上游组播、PON、指示灯和实体按键修复，不预装上海�
 
 ## 构建和验收
 
-基于 [fxfall/ZWRT 770b9f0c](https://github.com/fxfall/ZWRT/commit/770b9f0ccf82e83901a3110f8c9611e4d631b44c)，完整提交号和四个 feed 版本见 build.sh。项目保存增量文件和构建脚本，编译时下载上游源码。
+基于 [fxfall/ZWRT 0202a35d](https://github.com/fxfall/ZWRT/commit/0202a35d5051ee2ded629551ddfcebefeb9e7df8)，完整提交号和四个 feed 版本见 build.sh。项目保存增量文件和构建脚本，编译时下载上游源码。
 
-- main 和 RC4 候选分支的工作流文件变动会触发 GitHub Actions。此后可在 Actions 手动运行。仅主分支复用源码下载和 ccache，勾选 clean_build 跳过缓存。工作流只读仓库，不自动发布 Release。
+- main 和 RC5 候选分支的工作流文件变动会触发 GitHub Actions。此后可在 Actions 手动运行。仅主分支复用源码下载和 ccache，勾选 clean_build 跳过缓存。工作流只读仓库，不自动发布 Release。
 - 本地使用干净的 Ubuntu 24.04 x86_64，安装 Node.js 18 以上和 Git，在路径不含空格的项目根目录以普通用户运行 bash build.sh --deps。依赖安装使用 sudo。请勿在个人机器上执行工作流中的托管构建机清理步骤。
 - 快速检查可运行 bash verify.sh，需要 Bash、BusyBox、Python 3 和 Node.js。测试使用合成频道与模拟服务，不连接光猫。
 - 完整构建检查软件包清单、根文件系统、机型元数据、分区大小和 SHA256。产物保留 14 天。解压后执行 sha256sum -c SHA256SUMS。校验和只检查文件一致性。

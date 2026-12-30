@@ -4,7 +4,7 @@ umask 022
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 && test "$(id -u)" != 0 || { echo 'Use an unprivileged Ubuntu 24.04 x86_64 user'; exit 1; }
 case "$PWD" in *" "*) exit 2;; esac
 export LC_ALL=C
-ref=770b9f0ccf82e83901a3110f8c9611e4d631b44c
+ref=0202a35d5051ee2ded629551ddfcebefeb9e7df8
 project=$PWD
 # Cache restore runs before git init. Reject stale checkouts, outputs and symlinks.
 if [[ -e source-zwrt || -L source-zwrt ]]; then
@@ -44,7 +44,18 @@ done < ../expected-feeds
 ./scripts/feeds install -a
 grep -Fxq 'PKG_RELEASE:=14' package/network/services/hostapd/Makefile
 test ! -f package/network/services/hostapd/patches/050-Fix-OpenWrt-13156.patch
-grep -Fxq 'PKG_RELEASE:=9' package/kernel/mt76/Makefile
+grep -Fxq 'PKG_RELEASE:=13' package/kernel/mt76/Makefile
+grep -Fxq 'PKG_SOURCE_VERSION:=be5ce7910521492d4a2e4ce7ee3843680a46c047' package/kernel/mt76/Makefile
+test -s package/kernel/mt76/patches/310-mt7915-restart-at-once-after-a-failed-L1-recovery.patch
+iptv=package/zte/luci-app-zte-iptv
+busybox ash -n "$iptv/root/usr/sbin/zte-iptv-ctl"
+node -e "new Function(require('fs').readFileSync(process.argv[1],'utf8'))" "$iptv/htdocs/luci-static/resources/view/zte-iptv/main.js"
+{
+  for fn in add_unique_word get_section_ports_raw is_candidate_lan_port set_bridge_ports; do
+    sed -n "/^${fn}() {$/,/^}$/p" "$iptv/root/usr/sbin/zte-iptv-ctl"
+  done
+  cat ../test-bridge.sh
+} | busybox ash
 git apply --check ../epon.patch
 git apply ../epon.patch
 node -e "new Function(require('fs').readFileSync('package/zte/luci-app-zte-pon/htdocs/luci-static/resources/view/zte-pon/status.js','utf8'))"
@@ -136,7 +147,10 @@ test -s "$bin" && test -s "$ram" || exit 1
 for p in flock kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
   grep -q "^$p " "$mf" || { echo "Missing $p"; exit 1; }
 done
-if grep -E '^(zte-iptv-epg-shanghai|haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
+if grep -E '^(zmeshd|zmesh-agent|luci-app-prism|luci-app-zmesh|zte-iptv-epg-shanghai|haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
+for pkg in 'luci-app-zte-iptv - 2.0.0-r28' 'zte-iptv-msd - 1.0.0-r13' 'zte-pon-tools - 3.0-r33' 'luci-app-zte-sqm - 2.3.0-r12' 'sqm-npu-policy - 42'; do
+  grep -Fxq "$pkg" "$mf" || { echo "Unexpected package version: $pkg"; exit 1; }
+done
 tar -xOf "$bin" sysupgrade-zte_g7615v2/root > ../cd-root.squashfs
 for entry in "${overlay[@]}"; do
   read -r mode src dst <<< "$entry"
@@ -167,10 +181,10 @@ cp "$project/source-zwrt/.config" "$out/build.config"
 cp "$project/source-zwrt/feeds.conf.default" "$out/feeds.txt"
 cd "$out"
 echo "$ref" > upstream.txt
-printf '%s\n' "1.0.0-rc4" "${GITHUB_SHA:-local}" > build-version.txt
+printf '%s\n' "1.0.0-rc5" "${GITHUB_SHA:-local}" > build-version.txt
 sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt build-version.txt startup-links.txt > SHA256SUMS
 sha256sum -c SHA256SUMS
-grep -E '^kmod-mt7915e .*be5ce791-r9$' *.manifest
+grep -E '^kmod-mt7915e .*be5ce791-r13$' *.manifest
 bin=zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin
 sha256sum "$bin" | tee BIN.sha256
 stat -c %s "$bin"
