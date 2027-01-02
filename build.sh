@@ -4,7 +4,8 @@ umask 022
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 && test "$(id -u)" != 0 || { echo 'Use an unprivileged Ubuntu 24.04 x86_64 user'; exit 1; }
 case "$PWD" in *" "*) exit 2;; esac
 export LC_ALL=C
-ref=0202a35d5051ee2ded629551ddfcebefeb9e7df8
+ref=7881a42bb6e71e46e6e44636008aa8ec60dc94bf
+theme_ref=f701b1fb978e21a24992f977f690670c9029557d
 project=$PWD
 # Cache restore runs before git init. Reject stale checkouts, outputs and symlinks.
 if [[ -e source-zwrt || -L source-zwrt ]]; then
@@ -32,21 +33,44 @@ git checkout --detach FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$ref"
 cat > ../expected-feeds <<'END_FEEDS'
 src-git packages https://github.com/immortalwrt/packages.git^3f37537ae8f410bd300852330a0e540d71c70a95
-src-git luci https://github.com/fxfall/luci.git^f912581d5a20b29a852572510c97b9ea853e8d51
+src-git luci https://github.com/fxfall/luci.git^7820df4d4255e07833767c0ccb93ec48f30b4da6
 src-git routing https://github.com/openwrt/routing.git^bfe1c696846e6c5bf69df97d155f639879cf9729
 src-git telephony https://github.com/openwrt/telephony.git^c58ec5a6703966dcccb53d0919698c8aba3a9ef5
 END_FEEDS
 diff -u ../expected-feeds <(sed -e '/^$/d' feeds.conf.default)
+# Pinned prebuilt LuCI assets, no remote installer or Node toolchain on the device.
+theme=package/luci-theme-lxinwrt
+git init -q "$theme"
+git -C "$theme" fetch --depth=1 https://github.com/52Lxcloud/luci-theme-lxinwrt.git "$theme_ref"
+git -C "$theme" checkout --detach FETCH_HEAD
+test "$(git -C "$theme" rev-parse HEAD)" = "$theme_ref"
+python3 - "$theme/root/usr/share" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+acl = json.loads((root/'rpcd/acl.d/luci-theme-lxinwrt.json').read_text())
+assert set(acl['luci-theme-lxinwrt']) == {'description','read'}
+path = root/'luci/menu.d/luci-theme-lxinwrt.json'
+menu = json.loads(path.read_text())
+item = menu['admin/dashboard']
+assert item['action']['path'] == 'lxinwrt/dashboard'
+assert item['depends']['acl'] == ['luci-theme-lxinwrt']
+# Keep the native overview with PON, CPU and NPU data as the landing page.
+item.update(order=15, title='仪表盘')
+path.write_text(json.dumps(menu, ensure_ascii=False, indent=2) + '\n')
+PY
+for js in menu-lxinwrt view/lxinwrt/dashboard; do
+  node -e "new Function(require('fs').readFileSync(process.argv[1],'utf8'))" "$theme/htdocs/luci-static/resources/$js.js"
+done
 ./scripts/feeds update -a
 while read -r type name spec; do
   test "$(git -C "feeds/$name" rev-parse HEAD)" = "${spec##*^}"
 done < ../expected-feeds
 ./scripts/feeds install -a
-grep -Fxq 'PKG_RELEASE:=14' package/network/services/hostapd/Makefile
+grep -Fxq 'PKG_RELEASE:=18' package/network/services/hostapd/Makefile
 test ! -f package/network/services/hostapd/patches/050-Fix-OpenWrt-13156.patch
-grep -Fxq 'PKG_RELEASE:=13' package/kernel/mt76/Makefile
-grep -Fxq 'PKG_SOURCE_VERSION:=be5ce7910521492d4a2e4ce7ee3843680a46c047' package/kernel/mt76/Makefile
-test -s package/kernel/mt76/patches/310-mt7915-restart-at-once-after-a-failed-L1-recovery.patch
+grep -Fxq 'PKG_RELEASE:=10' package/kernel/mt76/Makefile
+grep -Fxq 'PKG_SOURCE_VERSION:=d51a5f8f10cf69823c7a7711f8b856d868edade4' package/kernel/mt76/Makefile
+test -s package/kernel/mt76/patches/310-mt7915-l1-recovery-timeout-and-sta-wait.patch
 iptv=package/zte/luci-app-zte-iptv
 busybox ash -n "$iptv/root/usr/sbin/zte-iptv-ctl"
 node -e "new Function(require('fs').readFileSync(process.argv[1],'utf8'))" "$iptv/htdocs/luci-static/resources/view/zte-iptv/main.js"
@@ -65,6 +89,7 @@ node ../ui/test.cjs
 busybox ash -n package/zte/zte-iptv-msd/files/zte-iptv-msd.init
 # Install and verify the same set of files, including LuCI menu and RPC ACL.
 overlay=(
+  '755 ui/99-g7615-offload etc/uci-defaults/99-g7615-offload'
   '644 ui/home.js www/luci-static/resources/view/firewall/home.js'
   '644 15_g7615.js www/luci-static/resources/view/status/include/15_g7615.js'
   '755 aptv/95-cdiptv etc/uci-defaults/95-cdiptv'
@@ -98,7 +123,19 @@ CONFIG_PACKAGE_flock=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_zte-iptv-omcproxy=y
 CONFIG_PACKAGE_luci-app-zte-pon=y
-CONFIG_PACKAGE_kmod-zte-npu=y
+CONFIG_PACKAGE_kmod-nnp=y
+CONFIG_PACKAGE_nnp-firmware=y
+CONFIG_PACKAGE_kmod-zte-nnp-wed=y
+CONFIG_PACKAGE_luci-app-zte-sqm=y
+CONFIG_PACKAGE_luci-theme-argon=y
+CONFIG_PACKAGE_luci-theme-lxinwrt=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_luci-proto-wireguard=y
+# CONFIG_PACKAGE_luci-app-prism is not set
+# CONFIG_PACKAGE_luci-app-zmesh is not set
+# CONFIG_PACKAGE_zmeshd is not set
+# CONFIG_PACKAGE_zmesh-agent is not set
 CONFIG_PACKAGE_kmod-mt7915e=y
 CONFIG_PACKAGE_kmod-mt7916-firmware=y
 CONFIG_PACKAGE_wpad-openssl=y
@@ -132,6 +169,9 @@ grep -Fxq CONFIG_PACKAGE_luci-app-zte-iptv=y .config
 grep -Fxq CONFIG_PACKAGE_miniupnpd-nftables=y .config
 grep -Fxq CONFIG_PACKAGE_luci-app-upnp=y .config
 grep -Eq '^[[:space:]]*option[[:space:]]+enabled[[:space:]]+0[[:space:]]*$' feeds/packages/net/miniupnpd/files/upnpd.config
+for p in kmod-nnp kmod-zte-nnp-wed nnp-firmware luci-app-zte-sqm luci-theme-argon luci-theme-lxinwrt kmod-wireguard wireguard-tools luci-proto-wireguard; do
+  grep -Fxq "CONFIG_PACKAGE_$p=y" .config || { echo "Missing config: $p"; exit 1; }
+done
 echo "::notice::Configuration verified"
 make -j4 download
 df -h .
@@ -144,11 +184,11 @@ ram=(*-zte_g7615v2-initramfs.itb)
 mf=(*-zte_g7615v2.manifest)
 [[ ${#bin[@]} == 1 && ${#ram[@]} == 1 && ${#mf[@]} == 1 ]]
 test -s "$bin" && test -s "$ram" || exit 1
-for p in flock kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-npu kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
+for p in flock kmod-leds-pwm zte-iptv-msd curl ca-bundle wpad-openssl zte-wlan-caldata kmod-zte-nnp-wed nnp-firmware luci-theme-argon luci-theme-lxinwrt kmod-wireguard wireguard-tools luci-proto-wireguard zte-pon-tools luci-app-zte-pon kmod-nnp kmod-mt7915e kmod-mt7916-firmware luci-app-zte-iptv zte-iptv-omcproxy firewall4 ppp-mod-pppoe odhcp6c ip-bridge luci-app-upnp miniupnpd-nftables; do
   grep -q "^$p " "$mf" || { echo "Missing $p"; exit 1; }
 done
 if grep -E '^(zmeshd|zmesh-agent|luci-app-prism|luci-app-zmesh|zte-iptv-epg-shanghai|haproxy|miniupnpd-iptables|luci-app-(passwall[^ ]*|store|openclash|fwupdate|zte-oc)) ' "$mf"; then exit 1; fi
-for pkg in 'luci-app-zte-iptv - 2.0.0-r28' 'zte-iptv-msd - 1.0.0-r13' 'zte-pon-tools - 3.0-r33' 'luci-app-zte-sqm - 2.3.0-r12' 'sqm-npu-policy - 42'; do
+for pkg in 'luci-app-zte-iptv - 2.0.0-r31' 'zte-iptv-msd - 1.0.0-r14' 'zte-pon-tools - 3.0-r41' 'luci-app-zte-sqm - 2.3.0-r13' 'sqm-npu-policy - 43'; do
   grep -Fxq "$pkg" "$mf" || { echo "Unexpected package version: $pkg"; exit 1; }
 done
 tar -xOf "$bin" sysupgrade-zte_g7615v2/root > ../cd-root.squashfs
@@ -173,6 +213,9 @@ for app, root, target in [('luci-app-zte-iptv','zte-iptv','zte-iptv/main'), ('lu
     entry = menu['admin/network/' + root]
     assert menu[entry['action']['path']]['action']['path'] == target
 PY
+for resource in menu-lxinwrt view/lxinwrt/dashboard; do
+  unsquashfs -cat ../cd-root.squashfs "www/luci-static/resources/$resource.js" | node -e "new Function(require('fs').readFileSync(0,'utf8'))"
+done
 mkdir "$out"
 unsquashfs -ll ../cd-root.squashfs etc/rc.d > "$out/startup-links.txt"
 grep -q '/etc/rc.d/S' "$out/startup-links.txt"
@@ -181,14 +224,15 @@ cp "$project/source-zwrt/.config" "$out/build.config"
 cp "$project/source-zwrt/feeds.conf.default" "$out/feeds.txt"
 cd "$out"
 echo "$ref" > upstream.txt
-printf '%s\n' "1.0.0-rc5" "${GITHUB_SHA:-local}" > build-version.txt
-sha256sum *.bin *.itb *.manifest build.config feeds.txt upstream.txt build-version.txt startup-links.txt > SHA256SUMS
+echo "$theme_ref" > lxinwrt.txt
+printf '%s\n' "2.0.0-rc1" "${GITHUB_SHA:-local}" > build-version.txt
+sha256sum *.bin *.itb *.manifest build.config feeds.txt lxinwrt.txt upstream.txt build-version.txt startup-links.txt > SHA256SUMS
 sha256sum -c SHA256SUMS
-grep -E '^kmod-mt7915e .*be5ce791-r13$' *.manifest
+grep -E '^kmod-mt7915e .*d51a5f8f-r10$' *.manifest
 bin=zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin
 sha256sum "$bin" | tee BIN.sha256
 stat -c %s "$bin"
-grep -E '^(luci-app-(upnp|zte-iptv)|miniupnpd|kmod-zte-npu|zte-pon-tools|kmod-mt7915e|zte-iptv-omcproxy|odhcp6c|ppp-mod-pppoe|firewall4)' *.manifest
+grep -E '^(luci-app-(upnp|zte-iptv)|miniupnpd|kmod-nnp|zte-pon-tools|kmod-mt7915e|zte-iptv-omcproxy|odhcp6c|ppp-mod-pppoe|firewall4)' *.manifest
 python3 - "$bin" <<'PY'
 import sys,json,tarfile
 data=open(sys.argv[1],'rb').read()

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Defaults only for a pristine firewall. Keep restored settings and user rules.
+if cmp -s /rom/etc/config/firewall /etc/config/firewall &&
+   [ "$(uci -q get 'firewall.@defaults[0]')" = defaults ]; then
+    uci -q batch <<'EOF' || exit 1
+set firewall.@defaults[0].flow_offloading='1'
+set firewall.@defaults[0].flow_offloading_hw='0'
+commit firewall
+EOF
+fi
+exit 0
